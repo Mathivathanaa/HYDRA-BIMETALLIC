@@ -12,6 +12,9 @@
   const hudFlow = document.getElementById("hud-flow");
   const hudStrip = document.getElementById("hud-strip");
   const hudBend = document.getElementById("hud-bend");
+  const hudTemp = document.getElementById("hud-temp");
+  const hudLatches = document.getElementById("hud-latches");
+  const tempSlider = document.getElementById("temp-slider");
 
   // Central game state
   const state = {
@@ -26,6 +29,7 @@
     mist: [],
     keys: new Set(),
     selectedStrip: 0,
+    temperature: 40,
     player: {
       x: 0,
       y: 0,
@@ -46,24 +50,24 @@
     { id: "in", x: 0.05, y: 0.50, type: "intake", label: "INTAKE" },
 
     // Tier 1 split
-    { id: "n1", x: 0.21, y: 0.27, type: "junction", label: "A1" },
-    { id: "n2", x: 0.23, y: 0.50, type: "relay", label: "B1" },
-    { id: "n3", x: 0.21, y: 0.73, type: "junction", label: "C1" },
+    { id: "n1", x: 0.21, y: 0.27, type: "junction", label: "A1", threshold: 35, active: false },
+    { id: "n2", x: 0.23, y: 0.50, type: "relay", label: "B1", threshold: 50, active: false },
+    { id: "n3", x: 0.21, y: 0.73, type: "junction", label: "C1", threshold: 40, active: false },
 
     // Tier 2 braids
-    { id: "n4", x: 0.41, y: 0.20, type: "thermal", label: "T1" },
-    { id: "n5", x: 0.44, y: 0.40, type: "junction", label: "A2" },
-    { id: "n6", x: 0.44, y: 0.60, type: "junction", label: "C2" },
-    { id: "n7", x: 0.41, y: 0.80, type: "thermal", label: "T2" },
+    { id: "n4", x: 0.41, y: 0.20, type: "thermal", label: "T1", threshold: 75, active: false },
+    { id: "n5", x: 0.44, y: 0.40, type: "junction", label: "A2", threshold: 60, active: false },
+    { id: "n6", x: 0.44, y: 0.60, type: "junction", label: "C2", threshold: 65, active: false },
+    { id: "n7", x: 0.41, y: 0.80, type: "thermal", label: "T2", threshold: 85, active: false },
 
     // Tier 3 braids
-    { id: "n8", x: 0.64, y: 0.28, type: "relay", label: "A3" },
-    { id: "n9", x: 0.62, y: 0.50, type: "thermal", label: "T3" },
-    { id: "n10", x: 0.64, y: 0.72, type: "relay", label: "C3" },
+    { id: "n8", x: 0.64, y: 0.28, type: "relay", label: "A3", threshold: 95, active: false },
+    { id: "n9", x: 0.62, y: 0.50, type: "thermal", label: "T3", threshold: 110, active: false },
+    { id: "n10", x: 0.64, y: 0.72, type: "relay", label: "C3", threshold: 100, active: false },
 
     // Collector manifolds feeding the two output chutes
-    { id: "m1", x: 0.80, y: 0.34, type: "collector", label: "M1" },
-    { id: "m2", x: 0.80, y: 0.66, type: "collector", label: "M2" },
+    { id: "m1", x: 0.80, y: 0.34, type: "collector", label: "M1", threshold: 120, active: false },
+    { id: "m2", x: 0.80, y: 0.66, type: "collector", label: "M2", threshold: 130, active: false },
 
     // Two Output Chutes
     { id: "out1", x: 0.94, y: 0.34, type: "chute", label: "CHUTE I" },
@@ -278,6 +282,32 @@
     }
   }
 
+  function setTemperature(val) {
+    state.temperature = Math.max(0, Math.min(150, Math.round(val)));
+    tempSlider.value = String(state.temperature);
+    hudTemp.textContent = `${state.temperature}°C`;
+    hudTemp.style.color =
+      state.temperature >= 100
+        ? "#ff8447"
+        : state.temperature >= 60
+        ? "#e7bf78"
+        : "#60e0ea";
+    updateLatches();
+  }
+
+  function updateLatches() {
+    let activeCount = 0;
+    let totalCount = 0;
+    for (const node of nodes) {
+      if (typeof node.threshold === "number") {
+        totalCount += 1;
+        node.active = state.temperature >= node.threshold;
+        if (node.active) activeCount += 1;
+      }
+    }
+    hudLatches.textContent = `${activeCount}/${totalCount}`;
+  }
+
   function startGame() {
     if (state.mode === "playing") return;
     state.mode = "playing";
@@ -287,6 +317,7 @@
     hudState.textContent = "ACTIVE";
     hudFlow.textContent = `${state.flow}%`;
     updateStripHud();
+    setTemperature(state.temperature);
   }
 
   function returnToTitle() {
@@ -707,35 +738,50 @@
         coreColor = "#60d8d2";
       }
 
+      const isLatch = typeof node.threshold === "number";
+      const isActive = !isLatch || node.active;
+
       ctx.save();
 
       // Ambient glow ring
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, radius * 1.45 * pulse, 0, Math.PI * 2);
-      ctx.fillStyle =
-        node.type === "thermal"
-          ? "rgba(255, 148, 77, 0.14)"
-          : "rgba(79, 209, 197, 0.13)";
-      ctx.fill();
+      if (isActive) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius * 1.48 * pulse, 0, Math.PI * 2);
+        ctx.fillStyle =
+          node.type === "thermal"
+            ? "rgba(255, 148, 77, 0.22)"
+            : "rgba(79, 209, 197, 0.18)";
+        ctx.fill();
+      }
 
       // Outer bimetallic collar
       ctx.beginPath();
       ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#10232a";
+      ctx.fillStyle = isActive ? "#10232a" : "#0b1418";
       ctx.fill();
-      ctx.strokeStyle = ringColor;
+      ctx.strokeStyle = isActive ? ringColor : "#394d54";
       ctx.lineWidth = 3;
       ctx.stroke();
 
       // Inner circuit core
       ctx.beginPath();
       ctx.arc(p.x, p.y, radius * 0.45, 0, Math.PI * 2);
-      ctx.fillStyle = coreColor;
+      ctx.fillStyle = isActive ? coreColor : "#25383e";
       ctx.fill();
+
+      // Latch temperature threshold indicator
+      if (isLatch) {
+        ctx.fillStyle = isActive ? "#f3ede0" : "rgba(158, 179, 184, 0.72)";
+        ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText(`${node.threshold}°`, p.x, p.y - radius - 6);
+      }
 
       // Label below intake / collectors
       if (node.type === "intake" || node.type === "collector") {
-        ctx.fillStyle = "rgba(243, 237, 224, 0.85)";
+        ctx.fillStyle = isActive
+          ? "rgba(243, 237, 224, 0.85)"
+          : "rgba(158, 179, 184, 0.55)";
         ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
         ctx.fillText(node.label, p.x, p.y + radius + 14);
@@ -865,6 +911,9 @@
     window.addEventListener("resize", resize);
     startBtn.addEventListener("click", startGame);
     menuBtn.addEventListener("click", returnToTitle);
+    tempSlider.addEventListener("input", () => {
+      setTemperature(Number(tempSlider.value));
+    });
 
     window.addEventListener("keydown", (event) => {
       if (
@@ -895,6 +944,10 @@
           bendSelectedStrip(1);
         } else if (event.code === "Space" || event.code === "Enter") {
           cycleStripBend(state.selectedStrip);
+        } else if (event.key === "[" || event.key === "-") {
+          setTemperature(state.temperature - 5);
+        } else if (event.key === "]" || event.key === "=") {
+          setTemperature(state.temperature + 5);
         }
       }
 

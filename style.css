@@ -185,6 +185,19 @@ kbd {
   font-weight: 700;
 }
 
+.temp-control {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  pointer-events: auto;
+}
+
+#temp-slider {
+  width: 96px;
+  accent-color: var(--copper);
+  cursor: pointer;
+}
+
 .ghost-btn {
   margin-left: auto;
   pointer-events: auto;
