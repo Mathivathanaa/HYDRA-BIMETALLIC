@@ -89,19 +89,19 @@
     { id: "n3", x: 0.21, y: 0.73, type: "junction", label: "C1", threshold: 40, active: false },
 
     // Tier 2 braids
-    { id: "n4", x: 0.41, y: 0.20, type: "thermal", label: "T1", threshold: 75, active: false },
+    { id: "n4", x: 0.41, y: 0.20, type: "thermal", label: "T1", threshold: 75, requires: "n1", active: false },
     { id: "n5", x: 0.44, y: 0.40, type: "junction", label: "A2", threshold: 60, active: false },
     { id: "n6", x: 0.44, y: 0.60, type: "junction", label: "C2", threshold: 65, active: false },
-    { id: "n7", x: 0.41, y: 0.80, type: "thermal", label: "T2", threshold: 85, active: false },
+    { id: "n7", x: 0.41, y: 0.80, type: "thermal", label: "T2", threshold: 85, requires: "n3", active: false },
 
     // Tier 3 braids
-    { id: "n8", x: 0.64, y: 0.28, type: "relay", label: "A3", threshold: 95, active: false },
+    { id: "n8", x: 0.64, y: 0.28, type: "relay", label: "A3", threshold: 95, requires: "n4", active: false },
     { id: "n9", x: 0.62, y: 0.50, type: "thermal", label: "T3", threshold: 110, active: false },
-    { id: "n10", x: 0.64, y: 0.72, type: "relay", label: "C3", threshold: 100, active: false },
+    { id: "n10", x: 0.64, y: 0.72, type: "relay", label: "C3", threshold: 100, requires: "n7", active: false },
 
     // Collector manifolds feeding the two output chutes
-    { id: "m1", x: 0.80, y: 0.34, type: "collector", label: "M1", threshold: 120, active: false },
-    { id: "m2", x: 0.80, y: 0.66, type: "collector", label: "M2", threshold: 130, active: false },
+    { id: "m1", x: 0.80, y: 0.34, type: "collector", label: "M1", threshold: 120, requires: "n8", active: false },
+    { id: "m2", x: 0.80, y: 0.66, type: "collector", label: "M2", threshold: 130, requires: "n10", active: false },
 
     // Two Output Chutes
     { id: "out1", x: 0.94, y: 0.34, type: "chute", label: "CHUTE I" },
@@ -495,7 +495,8 @@
         const linkedStrip = latchStripMap[node.id];
         const heatOk = state.temperature >= node.threshold;
         const bendOk = !linkedStrip || linkedStrip.bendTarget === linkedStrip.requiredBend;
-        node.active = heatOk && bendOk;
+        const prereqOk = !node.requires || Boolean(nodeMap[node.requires] && nodeMap[node.requires].active);
+        node.active = heatOk && bendOk && prereqOk;
         if (node.active) activeCount += 1;
 
         // Visual activation shockwave when latch turns ON
@@ -1216,12 +1217,17 @@
       ctx.fillStyle = isActive ? coreColor : "#25383e";
       ctx.fill();
 
-      // Latch temperature threshold indicator
+      // Latch temperature threshold indicator (plus prerequisite if locked by sequence)
       if (isLatch) {
+        const prereqNode = node.requires ? nodeMap[node.requires] : null;
+        const tag =
+          !isActive && prereqNode && !prereqNode.active
+            ? `${node.threshold}° ← ${prereqNode.label}`
+            : `${node.threshold}°`;
         ctx.fillStyle = isActive ? "#f3ede0" : "rgba(158, 179, 184, 0.72)";
         ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
-        ctx.fillText(`${node.threshold}°`, p.x, p.y - radius - 6);
+        ctx.fillText(tag, p.x, p.y - radius - 6);
       }
 
       // Label below intake / collectors
