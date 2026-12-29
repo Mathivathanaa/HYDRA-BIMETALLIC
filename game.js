@@ -52,6 +52,7 @@
       maxSpeed: 360,
       drag: 9.5,
       angle: 0,
+      bumpFlash: 0,
       initialized: false,
     },
   };
@@ -509,6 +510,90 @@
     } else if (p.y > state.height - margin) {
       p.y = state.height - margin;
       if (p.vy > 0) p.vy = 0;
+    }
+
+    if (p.bumpFlash > 0) p.bumpFlash = Math.max(0, p.bumpFlash - dt * 4);
+    resolvePlayerCollisions();
+  }
+
+  function pushOutFromCircle(p, cx, cy, cr) {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = p.radius + cr;
+    if (dist < minDist && dist > 0.0001) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const overlap = minDist - dist;
+      p.x += nx * overlap;
+      p.y += ny * overlap;
+      const vn = p.vx * nx + p.vy * ny;
+      if (vn < 0) {
+        p.vx -= vn * nx;
+        p.vy -= vn * ny;
+      }
+      p.bumpFlash = 1;
+    }
+  }
+
+  function resolvePlayerCollisions() {
+    const p = state.player;
+    const { width, height } = state;
+
+    // 1. Circuit components (nodes & latches)
+    for (const node of nodes) {
+      if (node.type === "chute") continue;
+      const np = toPx(node);
+      const nr =
+        node.type === "intake"
+          ? 22
+          : node.type === "collector"
+          ? 18
+          : node.type === "thermal"
+          ? 14
+          : 12;
+      pushOutFromCircle(p, np.x, np.y, nr);
+    }
+
+    // 2. Output chute housings
+    for (const id of ["out1", "out2"]) {
+      const cp = toPx(nodeMap[id]);
+      pushOutFromCircle(p, cp.x, cp.y, 26);
+    }
+
+    // 3. Silt island environment obstacles (approximate ellipse boundary)
+    for (const isl of islands) {
+      const cx = isl.x * width;
+      const cy = isl.y * height;
+      const rx = isl.rx * width * 0.78 + p.radius;
+      const ry = isl.ry * height * 0.78 + p.radius;
+      const cos = Math.cos(-isl.rot);
+      const sin = Math.sin(-isl.rot);
+      const lx = (p.x - cx) * cos - (p.y - cy) * sin;
+      const ly = (p.x - cx) * sin + (p.y - cy) * cos;
+      const norm = Math.hypot(lx / rx, ly / ry);
+      if (norm < 1 && norm > 0.0001) {
+        const scale = 1 / norm;
+        const nlx = lx * scale;
+        const nly = ly * scale;
+        const invCos = Math.cos(isl.rot);
+        const invSin = Math.sin(isl.rot);
+        p.x = cx + nlx * invCos - nly * invSin;
+        p.y = cy + nlx * invSin + nly * invCos;
+        p.bumpFlash = 1;
+      }
+    }
+
+    // 4. Thermal strips (sampled quadratic Bezier solid barrier)
+    for (const strip of thermalStrips) {
+      const { a, b, cx, cy } = getStripGeometry(strip);
+      for (let s = 1; s < 10; s++) {
+        const t = s / 10;
+        const u = 1 - t;
+        const sx = u * u * a.x + 2 * u * t * cx + t * t * b.x;
+        const sy = u * u * a.y + 2 * u * t * cy + t * t * b.y;
+        pushOutFromCircle(p, sx, sy, 6);
+      }
     }
   }
 
@@ -984,13 +1069,13 @@
       ctx.fill();
     }
 
-    // Bimetallic outer ring
+    // Bimetallic outer ring (flashes copper-red on collision)
     ctx.beginPath();
     ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
     ctx.fillStyle = "#12262e";
     ctx.fill();
-    ctx.strokeStyle = "#e7bf78";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = p.bumpFlash > 0.15 ? "#ff7b54" : "#e7bf78";
+    ctx.lineWidth = p.bumpFlash > 0.15 ? 4 : 3;
     ctx.stroke();
 
     // Directional brass nose
