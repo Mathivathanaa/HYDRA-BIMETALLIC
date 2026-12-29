@@ -15,6 +15,8 @@
   const hudTemp = document.getElementById("hud-temp");
   const hudLatches = document.getElementById("hud-latches");
   const hudThroughput = document.getElementById("hud-throughput");
+  const hudChute1 = document.getElementById("hud-chute1");
+  const hudChute2 = document.getElementById("hud-chute2");
   const dirBtn = document.getElementById("dir-btn");
   const tempSlider = document.getElementById("temp-slider");
 
@@ -37,6 +39,8 @@
       supply: 1.0, // 0.0 to 1.5
       direction: 1, // 1 = forward (intake -> chutes), -1 = reverse
       throughput: 0,
+      chute1: 50, // % share going to Chute I
+      chute2: 50, // % share going to Chute II
     },
     player: {
       x: 0,
@@ -345,6 +349,27 @@
     state.flow = Math.round((0.18 + latchRatio * 0.82) * 100);
     hudFlow.textContent = `${state.flow}%`;
     hudThroughput.textContent = `${state.water.direction < 0 ? "-" : ""}${targetThroughput} L/s`;
+
+    // Competing distribution between CHUTE I (upper) and CHUTE II (lower)
+    const upperNodes = ["n1", "n4", "n5", "n8", "m1"];
+    const lowerNodes = ["n3", "n6", "n7", "n10", "m2"];
+    let upperScore = 1; // baseline trickle
+    let lowerScore = 1;
+    for (const id of upperNodes) {
+      if (nodeMap[id].active) upperScore += id === "m1" ? 2 : 1;
+    }
+    for (const id of lowerNodes) {
+      if (nodeMap[id].active) lowerScore += id === "m2" ? 2 : 1;
+    }
+    const totalScore = upperScore + lowerScore;
+    state.water.chute1 = Math.round((upperScore / totalScore) * 100);
+    state.water.chute2 = 100 - state.water.chute1;
+    hudChute1.textContent = `${state.water.chute1}%`;
+    hudChute2.textContent = `${state.water.chute2}%`;
+    hudChute1.style.color =
+      Math.abs(state.water.chute1 - 50) <= 10 ? "#5ee3da" : "#e7bf78";
+    hudChute2.style.color =
+      Math.abs(state.water.chute2 - 50) <= 10 ? "#5ee3da" : "#e7bf78";
   }
 
   function updateLatches() {
@@ -749,30 +774,33 @@
   function drawOutputChutes() {
     const { time, width } = state;
     const chutes = [nodeMap.out1, nodeMap.out2];
+    const shares = [state.water.chute1, state.water.chute2];
 
     for (let i = 0; i < chutes.length; i++) {
       const c = toPx(chutes[i]);
+      const share = shares[i];
+      const fillRatio = share / 100;
       const chuteW = Math.max(44, width * 0.055);
       const chuteH = 54;
       const accent = i === 0 ? "#e2b462" : "#d97a4f";
-      const glowPulse = 0.35 + Math.sin(time * 3.2 + i * 1.4) * 0.15;
+      const glowPulse = (0.2 + fillRatio * 0.35) + Math.sin(time * 3.2 + i * 1.4) * 0.1;
 
       ctx.save();
 
-      // Spillway glow basin
+      // Spillway glow basin (scales with share)
       const glowGrad = ctx.createRadialGradient(
         c.x + 18,
         c.y,
         6,
         c.x + 18,
         c.y,
-        chuteH * 1.15
+        chuteH * (0.85 + fillRatio * 0.6)
       );
       glowGrad.addColorStop(0, `rgba(98, 224, 218, ${glowPulse})`);
       glowGrad.addColorStop(1, "rgba(98, 224, 218, 0)");
       ctx.fillStyle = glowGrad;
       ctx.beginPath();
-      ctx.arc(c.x + 18, c.y, chuteH * 1.15, 0, Math.PI * 2);
+      ctx.arc(c.x + 18, c.y, chuteH * (0.85 + fillRatio * 0.6), 0, Math.PI * 2);
       ctx.fill();
 
       // Chute housing
@@ -784,15 +812,25 @@
       ctx.fill();
       ctx.stroke();
 
-      // Active water discharge bar
-      ctx.fillStyle = "#52d1cc";
-      ctx.fillRect(c.x - chuteW * 0.25, c.y - 12, chuteW * 0.72, 24);
+      // Active water discharge bar (height scales with share)
+      const barH = Math.max(6, (chuteH - 14) * fillRatio);
+      ctx.fillStyle = Math.abs(share - 50) <= 10 ? "#5ee3da" : "#3ba8a8";
+      ctx.fillRect(
+        c.x - chuteW * 0.25,
+        c.y + chuteH * 0.5 - 7 - barH,
+        chuteW * 0.72,
+        barH
+      );
 
-      // Chute label
+      // Chute label & live supply percentage
       ctx.fillStyle = accent;
       ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = "center";
       ctx.fillText(chutes[i].label, c.x + 4, c.y - chuteH * 0.5 - 8);
+
+      ctx.fillStyle = "#f3ede0";
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`${share}%`, c.x + 4, c.y + chuteH * 0.5 + 15);
 
       ctx.restore();
     }
