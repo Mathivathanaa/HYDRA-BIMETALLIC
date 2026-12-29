@@ -26,7 +26,8 @@
   const tutorialStatus = document.getElementById("tutorial-status");
   const stepStrip = document.getElementById("step-strip");
   const stepHeat = document.getElementById("step-heat");
-  const stepBalance = document.getElementById("step-balance");
+  const stepLatch = document.getElementById("step-latch");
+  const stepFlow = document.getElementById("step-flow");
 
   // Central game state
   const state = {
@@ -331,6 +332,7 @@
     const isFwd = state.water.direction === 1;
     dirBtn.textContent = isFwd ? "FLOW: FWD ▸" : "FLOW: ◂ REV";
     dirBtn.classList.toggle("reverse", !isFwd);
+    updateLevel1Tutorial();
   }
 
   function getCanalFlowMultiplier(canal) {
@@ -389,16 +391,20 @@
   function updateLevel1Tutorial() {
     const s1 = thermalStrips[0];
     const t1 = nodeMap.n4;
-    const step1Done = s1 && s1.bendTarget === 1;
-    const step2Done = Boolean(t1 && t1.active);
-    const step3Done = Math.abs(state.water.chute1 - 50) <= 10;
+    const step1Done = Boolean(s1 && s1.bendTarget === 1);
+    const step2Done = state.temperature >= 75;
+    const step3Done = Boolean(t1 && t1.active);
+    const step4Done =
+      (state.water.direction === -1 || state.water.supply !== 1.0) &&
+      Math.abs(state.water.chute1 - 50) <= 10;
 
     stepStrip.classList.toggle("done", step1Done);
     stepHeat.classList.toggle("done", step2Done);
-    stepBalance.classList.toggle("done", step3Done);
+    stepLatch.classList.toggle("done", step3Done);
+    stepFlow.classList.toggle("done", step4Done);
 
-    if (step1Done && step2Done && step3Done) {
-      tutorialStatus.textContent = "LEVEL 1 COMPLETE ✓";
+    if (step1Done && step2Done && step3Done && step4Done) {
+      tutorialStatus.textContent = "TUTORIAL COMPLETE ✓";
       tutorialStatus.classList.add("complete");
     } else {
       tutorialStatus.textContent = "IN PROGRESS";
