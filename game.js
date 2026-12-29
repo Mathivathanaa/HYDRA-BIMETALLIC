@@ -28,6 +28,13 @@
   const stepHeat = document.getElementById("step-heat");
   const stepLatch = document.getElementById("step-latch");
   const stepFlow = document.getElementById("step-flow");
+  const resultScreen = document.getElementById("result-screen");
+  const resultEyebrow = document.getElementById("result-eyebrow");
+  const resultTitle = document.getElementById("result-title");
+  const resultSummary = document.getElementById("result-summary");
+  const resultScore = document.getElementById("result-score");
+  const replayBtn = document.getElementById("replay-btn");
+  const resultMenuBtn = document.getElementById("result-menu-btn");
 
   // Central game state
   const state = {
@@ -406,6 +413,9 @@
     if (step1Done && step2Done && step3Done && step4Done) {
       tutorialStatus.textContent = "TUTORIAL COMPLETE ✓";
       tutorialStatus.classList.add("complete");
+      if (state.mode === "playing") {
+        finishLevel(true);
+      }
     } else {
       tutorialStatus.textContent = "IN PROGRESS";
       tutorialStatus.classList.remove("complete");
@@ -458,6 +468,7 @@
     hudScore.textContent = String(state.score);
     hudTime.textContent = formatTime(state.timeRemaining);
     titleScreen.classList.add("hidden");
+    resultScreen.classList.add("hidden");
     hud.classList.remove("hidden");
     tutorialBar.classList.remove("hidden");
     hudState.textContent = "ACTIVE";
@@ -466,9 +477,59 @@
     setTemperature(state.temperature);
   }
 
+  function resetLevel() {
+    state.score = 0;
+    state.timeRemaining = 120;
+    state.temperature = 40;
+    state.water.supply = 1.0;
+    state.water.direction = 1;
+    state.latchPulses = [];
+    for (const strip of thermalStrips) {
+      strip.bendTarget = 0;
+      strip.bendCurrent = 0;
+    }
+    for (const node of nodes) {
+      if (typeof node.threshold === "number") node.active = false;
+    }
+    dirBtn.textContent = "FLOW: FWD ▸";
+    dirBtn.classList.remove("reverse");
+    hudScore.textContent = "0";
+    hudTime.textContent = formatTime(state.timeRemaining);
+    hudTime.style.color = "#e7bf78";
+    state.mode = "title";
+    startGame();
+  }
+
+  function finishLevel(won) {
+    if (state.mode !== "playing") return;
+    state.mode = won ? "win" : "lose";
+    state.keys.clear();
+
+    if (won) {
+      const distBonus = 250;
+      const timeBonus = Math.ceil(state.timeRemaining) * 5;
+      state.score += distBonus + timeBonus;
+      hudScore.textContent = String(state.score);
+      resultEyebrow.textContent = "LEVEL 1 COMPLETE";
+      resultTitle.innerHTML = "OBJECTIVE <span>ACHIEVED</span>";
+      resultSummary.textContent = `Latch T1 activated and chutes balanced (${state.water.chute1}% / ${state.water.chute2}%). +${distBonus} distribution bonus, +${timeBonus} time bonus.`;
+      hudState.textContent = "COMPLETE";
+    } else {
+      resultEyebrow.textContent = "LEVEL 1 FAILED";
+      resultTitle.innerHTML = "TIME <span>EXPIRED</span>";
+      resultSummary.textContent =
+        "The aqueduct timer ran out before latch T1 and the output chutes were balanced.";
+      hudState.textContent = "FAILED";
+    }
+
+    resultScore.textContent = String(state.score);
+    resultScreen.classList.remove("hidden");
+  }
+
   function returnToTitle() {
     state.mode = "title";
     titleScreen.classList.remove("hidden");
+    resultScreen.classList.add("hidden");
     hud.classList.add("hidden");
     tutorialBar.classList.add("hidden");
   }
@@ -510,6 +571,9 @@
         state.timeRemaining = Math.max(0, state.timeRemaining - dt);
         hudTime.textContent = formatTime(state.timeRemaining);
         hudTime.style.color = state.timeRemaining <= 20 ? "#ff7b54" : "#e7bf78";
+        if (state.timeRemaining === 0) {
+          finishLevel(false);
+        }
       }
     }
   }
@@ -1201,6 +1265,8 @@
     window.addEventListener("resize", resize);
     startBtn.addEventListener("click", startGame);
     menuBtn.addEventListener("click", returnToTitle);
+    replayBtn.addEventListener("click", resetLevel);
+    resultMenuBtn.addEventListener("click", returnToTitle);
     dirBtn.addEventListener("click", toggleFlowDirection);
     tempSlider.addEventListener("input", () => {
       setTemperature(Number(tempSlider.value));
