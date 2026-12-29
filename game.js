@@ -245,6 +245,13 @@
     { x: 0.72, y: 0.50, rx: 0.068, ry: 0.060, rot: 0.0 },
   ];
 
+  // Dynamic silted floodgate locks on key braided channels
+  const floodgates = [
+    { id: "G1", x: 0.53, y: 0.23, lane: "upper", period: 10.5, phase: 0.0, closed: false, anim: 0 },
+    { id: "G2", x: 0.53, y: 0.50, lane: "mid", period: 12.0, phase: 4.0, closed: false, anim: 0 },
+    { id: "G3", x: 0.53, y: 0.77, lane: "lower", period: 9.5, phase: 2.0, closed: false, anim: 0 },
+  ];
+
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = window.innerWidth;
@@ -384,6 +391,11 @@
     for (const id of lowerNodes) {
       if (nodeMap[id].active) lowerScore += id === "m2" ? 2 : 1;
     }
+
+    // Active silted floodgate locks reduce their lane's flow contribution
+    if (floodgates[0].closed) upperScore = Math.max(1, upperScore - 2);
+    if (floodgates[2].closed) lowerScore = Math.max(1, lowerScore - 2);
+
     const totalScore = upperScore + lowerScore;
     state.water.chute1 = Math.round((upperScore / totalScore) * 100);
     state.water.chute2 = 100 - state.water.chute1;
@@ -448,7 +460,23 @@
     if (step1Done && step2Done && step3Done && step4Done) {
       tutorialStatus.textContent = "TUTORIAL COMPLETE ✓";
       tutorialStatus.classList.add("complete");
-      if (state.mode === "playing") {
+      // Advance dynamic silted floodgate locks
+    let gateChanged = false;
+    for (const g of floodgates) {
+      const cyclePos = ((state.time + g.phase) % g.period) / g.period;
+      const shouldClose = cyclePos > 0.58;
+      if (shouldClose !== g.closed) {
+        g.closed = shouldClose;
+        gateChanged = true;
+      }
+      const target = g.closed ? 1 : 0;
+      g.anim += (target - g.anim) * (1 - Math.exp(-6 * dt));
+    }
+    if (gateChanged && state.mode === "playing") {
+      updateThroughput();
+    }
+
+    if (state.mode === "playing") {
         finishLevel(true);
       }
     } else {
@@ -607,6 +635,22 @@
       }
     }
 
+    // Advance dynamic silted floodgate locks
+    let gateChanged = false;
+    for (const g of floodgates) {
+      const cyclePos = ((state.time + g.phase) % g.period) / g.period;
+      const shouldClose = cyclePos > 0.58;
+      if (shouldClose !== g.closed) {
+        g.closed = shouldClose;
+        gateChanged = true;
+      }
+      const target = g.closed ? 1 : 0;
+      g.anim += (target - g.anim) * (1 - Math.exp(-6 * dt));
+    }
+    if (gateChanged && state.mode === "playing") {
+      updateThroughput();
+    }
+
     if (state.mode === "playing") {
       updatePlayer(dt);
 
@@ -760,6 +804,13 @@
         const sx = u * u * a.x + 2 * u * t * cx + t * t * b.x;
         const sy = u * u * a.y + 2 * u * t * cy + t * t * b.y;
         pushOutFromCircle(p, sx, sy, 6);
+      }
+    }
+
+    // 5. Closed silted floodgate locks
+    for (const g of floodgates) {
+      if (g.anim > 0.5) {
+        pushOutFromCircle(p, g.x * width, g.y * height, 18);
       }
     }
   }
@@ -972,7 +1023,23 @@
       ctx.shadowBlur = 0;
 
       // Compact midpoint state badge
-      if (state.mode === "playing") {
+      // Advance dynamic silted floodgate locks
+    let gateChanged = false;
+    for (const g of floodgates) {
+      const cyclePos = ((state.time + g.phase) % g.period) / g.period;
+      const shouldClose = cyclePos > 0.58;
+      if (shouldClose !== g.closed) {
+        g.closed = shouldClose;
+        gateChanged = true;
+      }
+      const target = g.closed ? 1 : 0;
+      g.anim += (target - g.anim) * (1 - Math.exp(-6 * dt));
+    }
+    if (gateChanged && state.mode === "playing") {
+      updateThroughput();
+    }
+
+    if (state.mode === "playing") {
         const mx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
         const my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
         const lx = mx + nx * 16;
@@ -1279,11 +1346,46 @@
     ctx.restore();
   }
 
+  function drawFloodgates() {
+    const { width, height } = state;
+
+    for (const g of floodgates) {
+      const gx = g.x * width;
+      const gy = g.y * height;
+      const gateW = 28;
+      const gateH = 26;
+
+      ctx.save();
+      ctx.translate(gx, gy);
+
+      // Gate frame
+      ctx.strokeStyle = g.closed ? "#c9744d" : "#4aa39a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-gateW * 0.5, -gateH * 0.5, gateW, gateH);
+
+      // Animated sliding silted sluice door
+      const doorH = gateH * g.anim;
+      if (doorH > 1) {
+        ctx.fillStyle = "rgba(138, 92, 62, 0.9)";
+        ctx.fillRect(-gateW * 0.5 + 2, -gateH * 0.5 + 2, gateW - 4, doorH - 2);
+      }
+
+      // Status tag
+      ctx.fillStyle = g.closed ? "#ff9b70" : "rgba(120, 224, 214, 0.78)";
+      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(g.closed ? `${g.id} LOCK` : `${g.id} OPEN`, 0, -gateH * 0.5 - 5);
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     drawBackground();
     drawCanals();
     drawThermalStrips();
     drawFlowParticles();
+    drawFloodgates();
     drawOutputChutes();
     drawCircuitNodes();
     drawLatchPulses();
