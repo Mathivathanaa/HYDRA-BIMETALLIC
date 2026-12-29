@@ -22,6 +22,7 @@
   const hudChute2 = document.getElementById("hud-chute2");
   const hudRisk = document.getElementById("hud-risk");
   const dirBtn = document.getElementById("dir-btn");
+  const soundBtn = document.getElementById("sound-btn");
   const tempSlider = document.getElementById("temp-slider");
   const tutorialBar = document.getElementById("tutorial-bar");
   const tutorialStatus = document.getElementById("tutorial-status");
@@ -51,6 +52,8 @@
     particles: [],
     mist: [],
     latchPulses: [],
+    transitionAlpha: 0,
+    soundEnabled: true,
     keys: new Set(),
     selectedStrip: 0,
     temperature: 40,
@@ -182,10 +185,83 @@
     hudBend.textContent = bendLabel(strip.bendTarget);
   }
 
+  // --- Lightweight procedural Web Audio engine (no external files) ---
+  let audioCtx = null;
+  let waterGain = null;
+  let musicInterval = null;
+
+  function initAudio() {
+    if (audioCtx) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    audioCtx = new AudioCtx();
+
+    // Soft filtered noise for ambient water flow
+    const bufSize = audioCtx.sampleRate * 2;
+    const buffer = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 420;
+    filter.Q.value = 0.8;
+
+    waterGain = audioCtx.createGain();
+    waterGain.gain.value = state.soundEnabled ? 0.035 : 0;
+
+    noise.connect(filter);
+    filter.connect(waterGain);
+    waterGain.connect(audioCtx.destination);
+    noise.start();
+
+    // Gentle ambient aqueduct chime sequence
+    const notes = [220, 261.63, 293.66, 329.63, 392.0];
+    let step = 0;
+    musicInterval = setInterval(() => {
+      if (!state.soundEnabled || state.mode !== "playing" || !audioCtx) return;
+      if (audioCtx.state === "suspended") return;
+      playTone(notes[step % notes.length], 1.4, 0.02, "sine");
+      step += 1;
+    }, 2200);
+  }
+
+  function playTone(freq, duration = 0.25, volume = 0.06, type = "triangle") {
+    if (!state.soundEnabled || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function toggleSound() {
+    state.soundEnabled = !state.soundEnabled;
+    soundBtn.textContent = state.soundEnabled ? "SFX: ON" : "SFX: OFF";
+    soundBtn.classList.toggle("reverse", !state.soundEnabled);
+    if (waterGain && audioCtx) {
+      waterGain.gain.setTargetAtTime(
+        state.soundEnabled && state.mode === "playing" ? 0.035 * state.water.supply : 0,
+        audioCtx.currentTime,
+        0.15
+      );
+    }
+  }
+
   function bendSelectedStrip(delta) {
     const strip = thermalStrips[state.selectedStrip];
     if (!strip) return;
     strip.bendTarget = Math.max(-1, Math.min(1, strip.bendTarget + delta));
+    playTone(strip.bendTarget > 0 ? 330 : strip.bendTarget < 0 ? 240 : 285, 0.14, 0.045, "triangle");
     updateStripHud();
     updateLatches();
   }
@@ -197,6 +273,7 @@
     if (strip.bendTarget === 0) strip.bendTarget = 1;
     else if (strip.bendTarget === 1) strip.bendTarget = -1;
     else strip.bendTarget = 0;
+    playTone(strip.bendTarget > 0 ? 330 : strip.bendTarget < 0 ? 240 : 285, 0.14, 0.045, "triangle");
     updateStripHud();
     updateLatches();
   }
@@ -469,13 +546,20 @@
     let gateChanged = false;
     for (const g of floodgates) {
       const cyclePos = ((state.time + g.phase) % g.period) / g.period;
+      g.warning = cyclePos > 0.44 && cyclePos <= 0.58;
       const shouldClose = cyclePos > 0.58;
       if (shouldClose !== g.closed) {
         g.closed = shouldClose;
         gateChanged = true;
+        if (state.mode === "playing") {
+          playTone(shouldClose ? 150 : 210, 0.22, 0.045, "sawtooth");
+        }
       }
       const target = g.closed ? 1 : 0;
       g.anim += (target - g.anim) * (1 - Math.exp(-6 * dt));
+    }
+    if (state.transitionAlpha > 0) {
+      state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 1.4);
     }
     if (gateChanged && state.mode === "playing") {
       updateThroughput();
@@ -509,6 +593,8 @@
           state.score += 100;
           state.scoreParts.latch += 100;
           hudScore.textContent = String(state.score);
+          playTone(523.25, 0.35, 0.07, "sine");
+          playTone(659.25, 0.45, 0.05, "triangle");
           state.latchPulses.push({
             x: node.x,
             y: node.y,
@@ -531,8 +617,14 @@
 
   function startGame() {
     if (state.mode === "playing") return;
+    initAudio();
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
     state.mode = "playing";
+    state.transitionAlpha = 0.85;
     state.flow = 100;
+    if (waterGain && audioCtx) {
+      waterGain.gain.setTargetAtTime(state.soundEnabled ? 0.035 * state.water.supply : 0, audioCtx.currentTime, 0.2);
+    }
     state.timeRemaining = 120;
     hudLevel.textContent = String(state.level);
     hudScore.textContent = String(state.score);
@@ -664,13 +756,20 @@
     let gateChanged = false;
     for (const g of floodgates) {
       const cyclePos = ((state.time + g.phase) % g.period) / g.period;
+      g.warning = cyclePos > 0.44 && cyclePos <= 0.58;
       const shouldClose = cyclePos > 0.58;
       if (shouldClose !== g.closed) {
         g.closed = shouldClose;
         gateChanged = true;
+        if (state.mode === "playing") {
+          playTone(shouldClose ? 150 : 210, 0.22, 0.045, "sawtooth");
+        }
       }
       const target = g.closed ? 1 : 0;
       g.anim += (target - g.anim) * (1 - Math.exp(-6 * dt));
+    }
+    if (state.transitionAlpha > 0) {
+      state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 1.4);
     }
     if (gateChanged && state.mode === "playing") {
       updateThroughput();
@@ -1090,13 +1189,20 @@
     let gateChanged = false;
     for (const g of floodgates) {
       const cyclePos = ((state.time + g.phase) % g.period) / g.period;
+      g.warning = cyclePos > 0.44 && cyclePos <= 0.58;
       const shouldClose = cyclePos > 0.58;
       if (shouldClose !== g.closed) {
         g.closed = shouldClose;
         gateChanged = true;
+        if (state.mode === "playing") {
+          playTone(shouldClose ? 150 : 210, 0.22, 0.045, "sawtooth");
+        }
       }
       const target = g.closed ? 1 : 0;
       g.anim += (target - g.anim) * (1 - Math.exp(-6 * dt));
+    }
+    if (state.transitionAlpha > 0) {
+      state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 1.4);
     }
     if (gateChanged && state.mode === "playing") {
       updateThroughput();
@@ -1426,8 +1532,17 @@
       ctx.save();
       ctx.translate(gx, gy);
 
+      // Gate warning halo right before locking shut
+      if (g.warning && !g.closed) {
+        const wPulse = 0.35 + Math.sin(state.time * 12) * 0.25;
+        ctx.fillStyle = `rgba(255, 165, 70, ${wPulse})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Gate frame
-      ctx.strokeStyle = g.closed ? "#c9744d" : "#4aa39a";
+      ctx.strokeStyle = g.closed ? "#c9744d" : g.warning ? "#ffb35c" : "#4aa39a";
       ctx.lineWidth = 2;
       ctx.strokeRect(-gateW * 0.5, -gateH * 0.5, gateW, gateH);
 
@@ -1459,6 +1574,14 @@
     drawLatchPulses();
     drawPlayer();
     drawMistAndVignette();
+
+    // Smooth level transition fade curtain
+    if (state.transitionAlpha > 0.01) {
+      ctx.save();
+      ctx.fillStyle = `rgba(8, 18, 23, ${state.transitionAlpha})`;
+      ctx.fillRect(0, 0, state.width, state.height);
+      ctx.restore();
+    }
   }
 
   function loop(timestamp) {
@@ -1482,6 +1605,7 @@
     nextLevelBtn.addEventListener("click", () => resetLevel(2));
     resultMenuBtn.addEventListener("click", returnToTitle);
     dirBtn.addEventListener("click", toggleFlowDirection);
+    soundBtn.addEventListener("click", toggleSound);
     tempSlider.addEventListener("input", () => {
       setTemperature(Number(tempSlider.value));
     });
@@ -1521,6 +1645,8 @@
           setTemperature(state.temperature + 5);
         } else if (event.code === "KeyF") {
           toggleFlowDirection();
+        } else if (event.code === "KeyM") {
+          toggleSound();
         } else if (event.code === "KeyZ") {
           state.water.supply = Math.max(0.2, +(state.water.supply - 0.1).toFixed(1));
           updateThroughput();
