@@ -10,6 +10,8 @@
   const hud = document.getElementById("hud");
   const hudState = document.getElementById("hud-state");
   const hudFlow = document.getElementById("hud-flow");
+  const hudStrip = document.getElementById("hud-strip");
+  const hudBend = document.getElementById("hud-bend");
 
   // Central game state
   const state = {
@@ -23,6 +25,7 @@
     particles: [],
     mist: [],
     keys: new Set(),
+    selectedStrip: 0,
     player: {
       x: 0,
       y: 0,
@@ -105,14 +108,87 @@
 
   // Bimetallic thermal strips bridging the aqueduct network
   const thermalStrips = [
-    { from: "n1", to: "n4", mode: "hot", label: "CU+" },
-    { from: "n4", to: "n8", mode: "hot", label: "CU+" },
-    { from: "n3", to: "n7", mode: "cold", label: "BR-" },
-    { from: "n7", to: "n10", mode: "cold", label: "BR-" },
-    { from: "n5", to: "n6", mode: "hot", label: "BRIDGE" },
-    { from: "n8", to: "n9", mode: "cold", label: "" },
-    { from: "n9", to: "n10", mode: "hot", label: "" },
+    { id: "S1", from: "n1", to: "n4", mode: "hot", label: "S1 CU+", bendTarget: 0, bendCurrent: 0 },
+    { id: "S2", from: "n4", to: "n8", mode: "hot", label: "S2 CU+", bendTarget: 0, bendCurrent: 0 },
+    { id: "S3", from: "n3", to: "n7", mode: "cold", label: "S3 BR-", bendTarget: 0, bendCurrent: 0 },
+    { id: "S4", from: "n7", to: "n10", mode: "cold", label: "S4 BR-", bendTarget: 0, bendCurrent: 0 },
+    { id: "S5", from: "n5", to: "n6", mode: "hot", label: "S5 BRIDGE", bendTarget: 0, bendCurrent: 0 },
+    { id: "S6", from: "n8", to: "n9", mode: "cold", label: "S6 RELAY", bendTarget: 0, bendCurrent: 0 },
+    { id: "S7", from: "n9", to: "n10", mode: "hot", label: "S7 RELAY", bendTarget: 0, bendCurrent: 0 },
   ];
+
+  function bendLabel(bendValue) {
+    if (bendValue < -0.5) return "BENT - (COOL)";
+    if (bendValue > 0.5) return "BENT + (HOT)";
+    return "NEUTRAL (0)";
+  }
+
+  function updateStripHud() {
+    const strip = thermalStrips[state.selectedStrip];
+    if (!strip) {
+      hudStrip.textContent = "NONE";
+      hudBend.textContent = "—";
+      return;
+    }
+    hudStrip.textContent = strip.label;
+    hudBend.textContent = bendLabel(strip.bendTarget);
+  }
+
+  function bendSelectedStrip(delta) {
+    const strip = thermalStrips[state.selectedStrip];
+    if (!strip) return;
+    strip.bendTarget = Math.max(-1, Math.min(1, strip.bendTarget + delta));
+    updateStripHud();
+  }
+
+  function cycleStripBend(index) {
+    const strip = thermalStrips[index];
+    if (!strip) return;
+    // Cycle: 0 -> 1 -> -1 -> 0
+    if (strip.bendTarget === 0) strip.bendTarget = 1;
+    else if (strip.bendTarget === 1) strip.bendTarget = -1;
+    else strip.bendTarget = 0;
+    updateStripHud();
+  }
+
+  function getStripGeometry(strip) {
+    const a = toPx(nodeMap[strip.from]);
+    const b = toPx(nodeMap[strip.to]);
+    const mx = (a.x + b.x) * 0.5;
+    const my = (a.y + b.y) * 0.5;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    // Perpendicular unit normal
+    const nx = -dy / len;
+    const ny = dx / len;
+    const maxDeflection = Math.min(46, Math.max(24, len * 0.28));
+    const cx = mx + nx * strip.bendCurrent * maxDeflection;
+    const cy = my + ny * strip.bendCurrent * maxDeflection;
+    return { a, b, cx, cy, nx, ny };
+  }
+
+  function findStripAtPoint(px, py) {
+    let bestIndex = -1;
+    let bestDist = 26;
+
+    for (let i = 0; i < thermalStrips.length; i++) {
+      const { a, b, cx, cy } = getStripGeometry(thermalStrips[i]);
+      // Sample quadratic Bezier curve to find closest distance
+      for (let s = 0; s <= 12; s++) {
+        const t = s / 12;
+        const u = 1 - t;
+        const x = u * u * a.x + 2 * u * t * cx + t * t * b.x;
+        const y = u * u * a.y + 2 * u * t * cy + t * t * b.y;
+        const d = Math.hypot(px - x, py - y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIndex = i;
+        }
+      }
+    }
+    return bestIndex;
+  }
 
   // Silt islands tucked between braided channels
   const islands = [
@@ -210,6 +286,7 @@
     hud.classList.remove("hidden");
     hudState.textContent = "ACTIVE";
     hudFlow.textContent = `${state.flow}%`;
+    updateStripHud();
   }
 
   function returnToTitle() {
@@ -232,6 +309,12 @@
     for (const m of state.mist) {
       m.x += m.speed * dt;
       if (m.x > 1.15) m.x = -0.15;
+    }
+
+    // Smoothly animate thermal strip bending
+    const bendLerp = 1 - Math.exp(-10 * dt);
+    for (const strip of thermalStrips) {
+      strip.bendCurrent += (strip.bendTarget - strip.bendCurrent) * bendLerp;
     }
 
     if (state.mode === "playing") {
@@ -438,40 +521,89 @@
   function drawThermalStrips() {
     const { time } = state;
 
-    for (const strip of thermalStrips) {
-      const a = toPx(nodeMap[strip.from]);
-      const b = toPx(nodeMap[strip.to]);
+    for (let i = 0; i < thermalStrips.length; i++) {
+      const strip = thermalStrips[i];
+      const { a, b, cx, cy, nx, ny } = getStripGeometry(strip);
+      const isSelected = state.mode === "playing" && i === state.selectedStrip;
       const isHot = strip.mode === "hot";
       const glow = 0.55 + Math.sin(time * 3 + (isHot ? 0 : Math.PI)) * 0.25;
 
-      ctx.save();
-      ctx.lineCap = "butt";
+      // Dynamic color tint based on bend direction
+      let stripColor = isHot
+        ? `rgba(255, 146, 72, ${glow})`
+        : `rgba(82, 214, 224, ${glow})`;
+      if (strip.bendTarget > 0.5) stripColor = "#ff914d";
+      else if (strip.bendTarget < -0.5) stripColor = "#5ce6f2";
 
-      // Casing rail
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Selection halo
+      if (isSelected) {
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+        ctx.strokeStyle = "rgba(247, 215, 140, 0.35)";
+        ctx.lineWidth = 20;
+        ctx.stroke();
+      }
+
+      // Outer bimetallic casing rail
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.strokeStyle = "rgba(12, 20, 24, 0.85)";
-      ctx.lineWidth = 10;
+      ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+      ctx.strokeStyle = isSelected ? "#e7bf78" : "rgba(12, 20, 24, 0.88)";
+      ctx.lineWidth = isSelected ? 12 : 10;
+      ctx.stroke();
+
+      // Secondary copper/brass bimetallic inner band
+      ctx.strokeStyle = "#16262c";
+      ctx.lineWidth = 8;
       ctx.stroke();
 
       // Glowing thermal conductor strip
-      ctx.strokeStyle = isHot
-        ? `rgba(255, 146, 72, ${glow})`
-        : `rgba(82, 214, 224, ${glow})`;
+      ctx.strokeStyle = stripColor;
       ctx.lineWidth = 4;
-      ctx.shadowColor = isHot ? "#ff7b36" : "#3ce2f0";
-      ctx.shadowBlur = 12;
+      ctx.shadowColor = strip.bendTarget < -0.5 ? "#3ce2f0" : "#ff7b36";
+      ctx.shadowBlur = isSelected ? 18 : 10;
       ctx.stroke();
 
       // Animated thermal pulse ticks
-      ctx.strokeStyle = isHot ? "#ffe1b8" : "#d8fbff";
+      ctx.strokeStyle = strip.bendTarget < -0.5 ? "#d8fbff" : "#ffe1b8";
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 20]);
-      ctx.lineDashOffset = -time * (isHot ? 42 : -36);
+      ctx.lineDashOffset = -time * (strip.bendTarget < -0.5 ? -40 : 42);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.shadowBlur = 0;
+
+      // Compact midpoint state badge
+      if (state.mode === "playing") {
+        const mx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
+        const my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+        const lx = mx + nx * 16;
+        const ly = my + ny * 16;
+        const tag =
+          strip.bendTarget > 0.5
+            ? `${strip.id} +`
+            : strip.bendTarget < -0.5
+            ? `${strip.id} -`
+            : `${strip.id} 0`;
+
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const w = ctx.measureText(tag).width + 10;
+        ctx.fillStyle = isSelected
+          ? "rgba(231, 191, 120, 0.92)"
+          : "rgba(11, 22, 27, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(lx - w * 0.5, ly - 9, w, 18, 4);
+        ctx.fill();
+
+        ctx.fillStyle = isSelected ? "#0e1d22" : "#dbe9eb";
+        ctx.fillText(tag, lx, ly + 0.5);
+      }
 
       ctx.restore();
     }
@@ -736,19 +868,53 @@
 
     window.addEventListener("keydown", (event) => {
       if (
-        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(
+          event.code
+        )
       ) {
         event.preventDefault();
       }
 
       if (state.mode === "title" && (event.key === "Enter" || event.key === " ")) {
         startGame();
-      } else if (state.mode === "playing" && event.key === "Escape") {
-        state.keys.clear();
-        returnToTitle();
+      } else if (state.mode === "playing") {
+        if (event.key === "Escape") {
+          state.keys.clear();
+          returnToTitle();
+        } else if (event.code === "Tab") {
+          const dir = event.shiftKey ? -1 : 1;
+          state.selectedStrip =
+            (state.selectedStrip + dir + thermalStrips.length) % thermalStrips.length;
+          updateStripHud();
+        } else if (event.key >= "1" && event.key <= String(thermalStrips.length)) {
+          state.selectedStrip = Number(event.key) - 1;
+          updateStripHud();
+        } else if (event.code === "KeyQ") {
+          bendSelectedStrip(-1);
+        } else if (event.code === "KeyE") {
+          bendSelectedStrip(1);
+        } else if (event.code === "Space" || event.code === "Enter") {
+          cycleStripBend(state.selectedStrip);
+        }
       }
 
       state.keys.add(event.code);
+    });
+
+    canvas.addEventListener("click", (event) => {
+      if (state.mode !== "playing") return;
+      const rect = canvas.getBoundingClientRect();
+      const px = event.clientX - rect.left;
+      const py = event.clientY - rect.top;
+      const hitIndex = findStripAtPoint(px, py);
+      if (hitIndex !== -1) {
+        if (hitIndex === state.selectedStrip) {
+          cycleStripBend(hitIndex);
+        } else {
+          state.selectedStrip = hitIndex;
+          updateStripHud();
+        }
+      }
     });
 
     window.addEventListener("keyup", (event) => {
