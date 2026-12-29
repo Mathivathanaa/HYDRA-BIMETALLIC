@@ -56,7 +56,10 @@
     temperature: 40,
     level: 1,
     score: 0,
+    scoreAccum: 0,
+    bumps: 0,
     timeRemaining: 120,
+    scoreParts: { heat: 0, latch: 0, balance: 0, nav: 0 },
     water: {
       supply: 1.0, // 0.0 to 1.5
       direction: 1, // 1 = forward (intake -> chutes), -1 = reverse
@@ -504,6 +507,7 @@
         // Visual activation shockwave when latch turns ON
         if (!prev && node.active) {
           state.score += 100;
+          state.scoreParts.latch += 100;
           hudScore.textContent = String(state.score);
           state.latchPulses.push({
             x: node.x,
@@ -546,6 +550,11 @@
   function resetLevel(targetLevel = state.level) {
     state.level = targetLevel;
     state.score = targetLevel === 1 ? 0 : state.score;
+    state.scoreAccum = 0;
+    state.bumps = 0;
+    if (targetLevel === 1) {
+      state.scoreParts = { heat: 0, latch: 0, balance: 0, nav: 0 };
+    }
     state.timeRemaining = targetLevel === 2 ? 90 : 120;
     state.temperature = 40;
     state.water.supply = 1.0;
@@ -583,11 +592,14 @@
     if (won) {
       const distBonus = state.level === 2 ? 500 : 250;
       const timeBonus = Math.ceil(state.timeRemaining) * 5;
-      state.score += distBonus + timeBonus;
+      const navBonus = Math.max(0, 200 - state.bumps * 10);
+      state.scoreParts.balance += distBonus;
+      state.scoreParts.nav += navBonus;
+      state.score += distBonus + timeBonus + navBonus;
       hudScore.textContent = String(state.score);
       resultEyebrow.textContent = `LEVEL ${state.level} COMPLETE`;
       resultTitle.innerHTML = "OBJECTIVE <span>ACHIEVED</span>";
-      resultSummary.textContent = `Aqueduct latches activated and chutes balanced (${state.water.chute1}% / ${state.water.chute2}%). +${distBonus} distribution bonus, +${timeBonus} time bonus.`;
+      resultSummary.textContent = `Latches: +${state.scoreParts.latch} · Heat: +${state.scoreParts.heat} · Balance: +${state.scoreParts.balance} · Nav: +${state.scoreParts.nav} · Time: +${timeBonus}`;
       hudState.textContent = "COMPLETE";
       nextLevelBtn.style.display = state.level === 1 ? "inline-block" : "none";
     } else if (reason === "overflow") {
@@ -695,6 +707,22 @@
       if (state.water.overflowRisk >= 100) {
         finishLevel(false, "overflow");
       }
+
+      // Live scoring: accurate heat control & balanced water throughput
+      state.scoreAccum += dt;
+      if (state.scoreAccum >= 1) {
+        state.scoreAccum -= 1;
+        const targetTemp = state.level === 2 ? 130 : 75;
+        if (Math.abs(state.temperature - targetTemp) <= 15) {
+          state.score += 10;
+          state.scoreParts.heat += 10;
+        }
+        if (Math.abs(state.water.chute1 - 50) <= 10) {
+          state.score += 15;
+          state.scoreParts.balance += 15;
+        }
+        hudScore.textContent = String(state.score);
+      }
     }
   }
 
@@ -776,6 +804,7 @@
         p.vx -= vn * nx;
         p.vy -= vn * ny;
       }
+      if (p.bumpFlash < 0.2) state.bumps += 1;
       p.bumpFlash = 1;
     }
   }
@@ -824,7 +853,8 @@
         const invSin = Math.sin(isl.rot);
         p.x = cx + nlx * invCos - nly * invSin;
         p.y = cy + nlx * invSin + nly * invCos;
-        p.bumpFlash = 1;
+        if (p.bumpFlash < 0.2) state.bumps += 1;
+      p.bumpFlash = 1;
       }
     }
 
