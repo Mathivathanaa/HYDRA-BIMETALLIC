@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hydra Bimetallic — Braided Delta Aqueduct</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Hydra Bimetallic 2D Game Canvas"></canvas>
+
+    <!-- Title Screen Overlay -->
+    <div id="title-screen" class="overlay active">
+      <div class="title-card">
+        <div class="eyebrow">BRAIDED DELTA AQUEDUCT</div>
+        <h1 class="game-title">HYDRA <span>BIMETALLIC</span></h1>
+        <p class="subtitle">
+          Channel ancient brass and copper sluices across the braided delta.
+        </p>
+        <button id="start-btn" class="primary-btn" type="button">
+          INITIALIZE GAME
+        </button>
+        <div class="controls-hint">
+          Press <kbd>Enter</kbd> or <kbd>Space</kbd> to start
+        </div>
+      </div>
+    </div>
+
+    <!-- Minimal In-Game HUD (shown after start) -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-badge">STATE: <span id="hud-state">ACTIVE</span></div>
+      <div class="hud-badge">FLOW: <span id="hud-flow">100%</span></div>
+      <button id="menu-btn" class="ghost-btn" type="button">TITLE</button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

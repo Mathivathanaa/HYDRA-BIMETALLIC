@@ -1,0 +1,204 @@
+:root {
+  --bg-deep: #0b161b;
+  --bg-slate: #13252d;
+  --brass: #d4a459;
+  --copper: #c86d44;
+  --verdigris: #4aa39a;
+  --water-bright: #6bd5cf;
+  --text-main: #f3ede0;
+  --text-muted: #9eb3b8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-deep);
+  color: var(--text-main);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+#game-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #163038 0%, var(--bg-deep) 75%);
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Overlays */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 18, 23, 0.55) 0%,
+    rgba(8, 18, 23, 0.72) 100%
+  );
+  backdrop-filter: blur(2px);
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+  z-index: 10;
+}
+
+.overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.title-card {
+  text-align: center;
+  max-width: 560px;
+  padding: 2.5rem 3rem;
+  border-radius: 14px;
+  background: rgba(13, 27, 33, 0.82);
+  border: 1px solid rgba(212, 164, 89, 0.45);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 235, 195, 0.15);
+}
+
+.eyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.28em;
+  color: var(--verdigris);
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
+.game-title {
+  font-size: clamp(2.1rem, 5vw, 3.4rem);
+  letter-spacing: 0.08em;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--text-main);
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+}
+
+.game-title span {
+  display: block;
+  color: var(--brass);
+  background: linear-gradient(90deg, var(--brass), #f0cf8f, var(--copper));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.subtitle {
+  margin-top: 1rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.primary-btn {
+  margin-top: 1.75rem;
+  padding: 0.9rem 2.2rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #101d22;
+  background: linear-gradient(135deg, #e7bf78, var(--copper));
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(200, 109, 68, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.primary-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+  box-shadow: 0 12px 28px rgba(200, 109, 68, 0.45);
+}
+
+.primary-btn:active {
+  transform: translateY(0);
+}
+
+.controls-hint {
+  margin-top: 1.2rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+kbd {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+}
+
+/* HUD */
+.hud {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  right: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  z-index: 5;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.hud.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-badge {
+  padding: 0.45rem 0.85rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  background: rgba(11, 22, 27, 0.78);
+  border: 1px solid rgba(74, 163, 154, 0.35);
+  border-radius: 6px;
+}
+
+.hud-badge span {
+  color: var(--brass);
+  font-weight: 700;
+}
+
+.ghost-btn {
+  margin-left: auto;
+  pointer-events: auto;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: var(--text-main);
+  background: rgba(11, 22, 27, 0.78);
+  border: 1px solid rgba(212, 164, 89, 0.4);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ghost-btn:hover {
+  border-color: var(--brass);
+  color: var(--brass);
+}
