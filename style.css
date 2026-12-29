@@ -215,3 +215,14 @@ kbd {
   border-color: var(--brass);
   color: var(--brass);
 }
+
+.dir-btn {
+  margin-left: 0;
+  color: var(--water-bright);
+  border-color: rgba(107, 213, 207, 0.45);
+}
+
+.dir-btn.reverse {
+  color: #ffb07c;
+  border-color: rgba(255, 146, 72, 0.55);
+}

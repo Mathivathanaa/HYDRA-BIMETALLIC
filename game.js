@@ -14,6 +14,8 @@
   const hudBend = document.getElementById("hud-bend");
   const hudTemp = document.getElementById("hud-temp");
   const hudLatches = document.getElementById("hud-latches");
+  const hudThroughput = document.getElementById("hud-throughput");
+  const dirBtn = document.getElementById("dir-btn");
   const tempSlider = document.getElementById("temp-slider");
 
   // Central game state
@@ -31,6 +33,11 @@
     keys: new Set(),
     selectedStrip: 0,
     temperature: 40,
+    water: {
+      supply: 1.0, // 0.0 to 1.5
+      direction: 1, // 1 = forward (intake -> chutes), -1 = reverse
+      throughput: 0,
+    },
     player: {
       x: 0,
       y: 0,
@@ -303,6 +310,43 @@
     updateLatches();
   }
 
+  function toggleFlowDirection() {
+    state.water.direction = state.water.direction === 1 ? -1 : 1;
+    const isFwd = state.water.direction === 1;
+    dirBtn.textContent = isFwd ? "FLOW: FWD ▸" : "FLOW: ◂ REV";
+    dirBtn.classList.toggle("reverse", !isFwd);
+  }
+
+  function getCanalFlowMultiplier(canal) {
+    const fromNode = nodeMap[canal.from];
+    const toNode = nodeMap[canal.to];
+    const fromActive = fromNode.type === "intake" || fromNode.type === "chute" || fromNode.active;
+    const toActive = toNode.type === "intake" || toNode.type === "chute" || toNode.active;
+    if (fromActive && toActive) return 1.25;
+    if (fromActive || toActive) return 0.72;
+    return 0.28;
+  }
+
+  function updateThroughput() {
+    let activeLatches = 0;
+    let totalLatches = 0;
+    for (const node of nodes) {
+      if (typeof node.threshold === "number") {
+        totalLatches += 1;
+        if (node.active) activeLatches += 1;
+      }
+    }
+    const latchRatio = totalLatches > 0 ? activeLatches / totalLatches : 0;
+    const baseRate = 180; // max nominal L/s at full supply & all latches active
+    const targetThroughput = Math.round(
+      baseRate * state.water.supply * (0.18 + latchRatio * 0.82)
+    );
+    state.water.throughput = targetThroughput;
+    state.flow = Math.round((0.18 + latchRatio * 0.82) * 100);
+    hudFlow.textContent = `${state.flow}%`;
+    hudThroughput.textContent = `${state.water.direction < 0 ? "-" : ""}${targetThroughput} L/s`;
+  }
+
   function updateLatches() {
     let activeCount = 0;
     let totalCount = 0;
@@ -328,6 +372,7 @@
       }
     }
     hudLatches.textContent = `${activeCount}/${totalCount}`;
+    updateThroughput();
   }
 
   function startGame() {
@@ -353,10 +398,10 @@
 
     for (const p of state.particles) {
       const canal = canals[p.canalIndex];
-      p.t += canal.flowSpeed * p.speed * dt;
-      if (p.t >= 1) {
-        p.t -= 1;
-      }
+      const flowMult = getCanalFlowMultiplier(canal) * state.water.supply;
+      p.t += canal.flowSpeed * p.speed * flowMult * state.water.direction * dt;
+      if (p.t >= 1) p.t -= 1;
+      if (p.t < 0) p.t += 1;
     }
 
     for (const m of state.mist) {
@@ -380,12 +425,6 @@
 
     if (state.mode === "playing") {
       updatePlayer(dt);
-
-      const pulse = Math.round(97 + Math.sin(state.time * 1.8) * 3);
-      if (pulse !== state.flow) {
-        state.flow = pulse;
-        hudFlow.textContent = `${state.flow}%`;
-      }
     }
   }
 
@@ -559,19 +598,36 @@
       ctx.stroke();
 
       // Flowing water body
+      const flowMult = getCanalFlowMultiplier(canal);
       const wGrad = ctx.createLinearGradient(p0.x, p0.y, p3.x, p3.y);
-      wGrad.addColorStop(0, "#155a61");
-      wGrad.addColorStop(0.5, "#33a3a0");
-      wGrad.addColorStop(1, "#1e7a80");
+      if (flowMult > 1) {
+        wGrad.addColorStop(0, "#1d7a80");
+        wGrad.addColorStop(0.5, "#50d6ce");
+        wGrad.addColorStop(1, "#299ba1");
+      } else {
+        wGrad.addColorStop(0, "#155a61");
+        wGrad.addColorStop(0.5, "#33a3a0");
+        wGrad.addColorStop(1, "#1e7a80");
+      }
       ctx.strokeStyle = wGrad;
       ctx.lineWidth = canal.width - 4;
       ctx.stroke();
 
-      // Animated dashed current sheen
-      ctx.strokeStyle = "rgba(170, 245, 240, 0.26)";
+      // Animated dashed current sheen (scales with supply & direction)
+      ctx.strokeStyle =
+        state.water.direction < 0
+          ? "rgba(255, 198, 150, 0.30)"
+          : "rgba(170, 245, 240, 0.30)";
       ctx.lineWidth = Math.max(2, canal.width * 0.2);
       ctx.setLineDash([12, 18]);
-      ctx.lineDashOffset = -time * 55 * canal.flowSpeed * 2.2;
+      ctx.lineDashOffset =
+        -time *
+        55 *
+        canal.flowSpeed *
+        2.2 *
+        flowMult *
+        state.water.supply *
+        state.water.direction;
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -962,6 +1018,7 @@
     window.addEventListener("resize", resize);
     startBtn.addEventListener("click", startGame);
     menuBtn.addEventListener("click", returnToTitle);
+    dirBtn.addEventListener("click", toggleFlowDirection);
     tempSlider.addEventListener("input", () => {
       setTemperature(Number(tempSlider.value));
     });
@@ -999,6 +1056,14 @@
           setTemperature(state.temperature - 5);
         } else if (event.key === "]" || event.key === "=") {
           setTemperature(state.temperature + 5);
+        } else if (event.code === "KeyF") {
+          toggleFlowDirection();
+        } else if (event.code === "KeyZ") {
+          state.water.supply = Math.max(0.2, +(state.water.supply - 0.1).toFixed(1));
+          updateThroughput();
+        } else if (event.code === "KeyX") {
+          state.water.supply = Math.min(1.5, +(state.water.supply + 0.1).toFixed(1));
+          updateThroughput();
         }
       }
 
