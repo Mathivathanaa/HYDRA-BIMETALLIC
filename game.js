@@ -27,6 +27,7 @@
     flow: 100,
     particles: [],
     mist: [],
+    latchPulses: [],
     keys: new Set(),
     selectedStrip: 0,
     temperature: 40,
@@ -112,14 +113,19 @@
 
   // Bimetallic thermal strips bridging the aqueduct network
   const thermalStrips = [
-    { id: "S1", from: "n1", to: "n4", mode: "hot", label: "S1 CU+", bendTarget: 0, bendCurrent: 0 },
-    { id: "S2", from: "n4", to: "n8", mode: "hot", label: "S2 CU+", bendTarget: 0, bendCurrent: 0 },
-    { id: "S3", from: "n3", to: "n7", mode: "cold", label: "S3 BR-", bendTarget: 0, bendCurrent: 0 },
-    { id: "S4", from: "n7", to: "n10", mode: "cold", label: "S4 BR-", bendTarget: 0, bendCurrent: 0 },
-    { id: "S5", from: "n5", to: "n6", mode: "hot", label: "S5 BRIDGE", bendTarget: 0, bendCurrent: 0 },
-    { id: "S6", from: "n8", to: "n9", mode: "cold", label: "S6 RELAY", bendTarget: 0, bendCurrent: 0 },
-    { id: "S7", from: "n9", to: "n10", mode: "hot", label: "S7 RELAY", bendTarget: 0, bendCurrent: 0 },
+    { id: "S1", from: "n1", to: "n4", mode: "hot", label: "S1 CU+", targetLatch: "n4", requiredBend: 1, bendTarget: 0, bendCurrent: 0 },
+    { id: "S2", from: "n4", to: "n8", mode: "hot", label: "S2 CU+", targetLatch: "n8", requiredBend: 1, bendTarget: 0, bendCurrent: 0 },
+    { id: "S3", from: "n3", to: "n7", mode: "cold", label: "S3 BR-", targetLatch: "n7", requiredBend: -1, bendTarget: 0, bendCurrent: 0 },
+    { id: "S4", from: "n7", to: "n10", mode: "cold", label: "S4 BR-", targetLatch: "n10", requiredBend: -1, bendTarget: 0, bendCurrent: 0 },
+    { id: "S5", from: "n5", to: "n6", mode: "hot", label: "S5 BRIDGE", targetLatch: "n6", requiredBend: 1, bendTarget: 0, bendCurrent: 0 },
+    { id: "S6", from: "n8", to: "n9", mode: "cold", label: "S6 RELAY", targetLatch: "n9", requiredBend: -1, bendTarget: 0, bendCurrent: 0 },
+    { id: "S7", from: "n9", to: "n10", mode: "hot", label: "S7 RELAY", targetLatch: "m2", requiredBend: 1, bendTarget: 0, bendCurrent: 0 },
   ];
+
+  // Lookup map from latch node ID -> connected thermal strip
+  const latchStripMap = Object.fromEntries(
+    thermalStrips.map((s) => [s.targetLatch, s])
+  );
 
   function bendLabel(bendValue) {
     if (bendValue < -0.5) return "BENT - (COOL)";
@@ -143,6 +149,7 @@
     if (!strip) return;
     strip.bendTarget = Math.max(-1, Math.min(1, strip.bendTarget + delta));
     updateStripHud();
+    updateLatches();
   }
 
   function cycleStripBend(index) {
@@ -153,6 +160,7 @@
     else if (strip.bendTarget === 1) strip.bendTarget = -1;
     else strip.bendTarget = 0;
     updateStripHud();
+    updateLatches();
   }
 
   function getStripGeometry(strip) {
@@ -301,8 +309,22 @@
     for (const node of nodes) {
       if (typeof node.threshold === "number") {
         totalCount += 1;
-        node.active = state.temperature >= node.threshold;
+        const prev = node.active;
+        const linkedStrip = latchStripMap[node.id];
+        const heatOk = state.temperature >= node.threshold;
+        const bendOk = !linkedStrip || linkedStrip.bendTarget === linkedStrip.requiredBend;
+        node.active = heatOk && bendOk;
         if (node.active) activeCount += 1;
+
+        // Visual activation shockwave when latch turns ON
+        if (!prev && node.active) {
+          state.latchPulses.push({
+            x: node.x,
+            y: node.y,
+            progress: 0,
+            color: linkedStrip && linkedStrip.requiredBend < 0 ? "#5ce6f2" : "#ffcf7d",
+          });
+        }
       }
     }
     hudLatches.textContent = `${activeCount}/${totalCount}`;
@@ -346,6 +368,14 @@
     const bendLerp = 1 - Math.exp(-10 * dt);
     for (const strip of thermalStrips) {
       strip.bendCurrent += (strip.bendTarget - strip.bendCurrent) * bendLerp;
+    }
+
+    // Advance latch activation shockwave rings
+    for (let i = state.latchPulses.length - 1; i >= 0; i--) {
+      state.latchPulses[i].progress += dt * 1.65;
+      if (state.latchPulses[i].progress >= 1) {
+        state.latchPulses.splice(i, 1);
+      }
     }
 
     if (state.mode === "playing") {
@@ -614,12 +644,14 @@
         const my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
         const lx = mx + nx * 16;
         const ly = my + ny * 16;
+        const aligned = strip.bendTarget === strip.requiredBend;
+        const reqSymbol = strip.requiredBend > 0 ? "+" : "-";
         const tag =
           strip.bendTarget > 0.5
-            ? `${strip.id} +`
+            ? `${strip.id} +${aligned ? " ✓" : ""}`
             : strip.bendTarget < -0.5
-            ? `${strip.id} -`
-            : `${strip.id} 0`;
+            ? `${strip.id} -${aligned ? " ✓" : ""}`
+            : `${strip.id} [${reqSymbol}]`;
 
         ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
@@ -627,12 +659,14 @@
         const w = ctx.measureText(tag).width + 10;
         ctx.fillStyle = isSelected
           ? "rgba(231, 191, 120, 0.92)"
+          : aligned
+          ? "rgba(42, 138, 128, 0.92)"
           : "rgba(11, 22, 27, 0.82)";
         ctx.beginPath();
         ctx.roundRect(lx - w * 0.5, ly - 9, w, 18, 4);
         ctx.fill();
 
-        ctx.fillStyle = isSelected ? "#0e1d22" : "#dbe9eb";
+        ctx.fillStyle = isSelected ? "#0e1d22" : aligned ? "#f3ede0" : "#dbe9eb";
         ctx.fillText(tag, lx, ly + 0.5);
       }
 
@@ -883,6 +917,22 @@
     ctx.restore();
   }
 
+  function drawLatchPulses() {
+    ctx.save();
+    for (const pulse of state.latchPulses) {
+      const px = pulse.x * state.width;
+      const py = pulse.y * state.height;
+      const r = 14 + pulse.progress * 44;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.strokeStyle = pulse.color;
+      ctx.globalAlpha = 1 - pulse.progress;
+      ctx.lineWidth = 3 * (1 - pulse.progress * 0.6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawCanals();
@@ -890,6 +940,7 @@
     drawFlowParticles();
     drawOutputChutes();
     drawCircuitNodes();
+    drawLatchPulses();
     drawPlayer();
     drawMistAndVignette();
   }
