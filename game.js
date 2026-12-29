@@ -22,6 +22,19 @@
     flow: 100,
     particles: [],
     mist: [],
+    keys: new Set(),
+    player: {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 15,
+      accel: 1850,
+      maxSpeed: 360,
+      drag: 9.5,
+      angle: 0,
+      initialized: false,
+    },
   };
 
   // Circuit nodes (normalized 0..1 coordinates) forming the braided delta network
@@ -123,6 +136,16 @@
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!state.player.initialized) {
+      state.player.x = width * 0.14;
+      state.player.y = height * 0.5;
+      state.player.initialized = true;
+    } else {
+      const margin = state.player.radius + 8;
+      state.player.x = Math.max(margin, Math.min(width - margin, state.player.x));
+      state.player.y = Math.max(margin, Math.min(height - margin, state.player.y));
+    }
   }
 
   function toPx(node) {
@@ -212,11 +235,72 @@
     }
 
     if (state.mode === "playing") {
+      updatePlayer(dt);
+
       const pulse = Math.round(97 + Math.sin(state.time * 1.8) * 3);
       if (pulse !== state.flow) {
         state.flow = pulse;
         hudFlow.textContent = `${state.flow}%`;
       }
+    }
+  }
+
+  function updatePlayer(dt) {
+    const p = state.player;
+    const keys = state.keys;
+
+    let ix = 0;
+    let iy = 0;
+    if (keys.has("ArrowLeft") || keys.has("KeyA")) ix -= 1;
+    if (keys.has("ArrowRight") || keys.has("KeyD")) ix += 1;
+    if (keys.has("ArrowUp") || keys.has("KeyW")) iy -= 1;
+    if (keys.has("ArrowDown") || keys.has("KeyS")) iy += 1;
+
+    // Normalize diagonal input
+    if (ix !== 0 && iy !== 0) {
+      const inv = 1 / Math.SQRT2;
+      ix *= inv;
+      iy *= inv;
+    }
+
+    // Smooth acceleration & damping
+    p.vx += ix * p.accel * dt;
+    p.vy += iy * p.accel * dt;
+
+    const damping = Math.exp(-p.drag * dt);
+    if (ix === 0) p.vx *= damping;
+    if (iy === 0) p.vy *= damping;
+
+    const speed = Math.hypot(p.vx, p.vy);
+    if (speed > p.maxSpeed) {
+      const scale = p.maxSpeed / speed;
+      p.vx *= scale;
+      p.vy *= scale;
+    }
+
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    if (speed > 12) {
+      p.angle = Math.atan2(p.vy, p.vx);
+    }
+
+    // Screen boundary restrictions
+    const margin = p.radius + 8;
+    if (p.x < margin) {
+      p.x = margin;
+      if (p.vx < 0) p.vx = 0;
+    } else if (p.x > state.width - margin) {
+      p.x = state.width - margin;
+      if (p.vx > 0) p.vx = 0;
+    }
+
+    if (p.y < margin) {
+      p.y = margin;
+      if (p.vy < 0) p.vy = 0;
+    } else if (p.y > state.height - margin) {
+      p.y = state.height - margin;
+      if (p.vy > 0) p.vy = 0;
     }
   }
 
@@ -561,6 +645,66 @@
     ctx.restore();
   }
 
+  function drawPlayer() {
+    if (state.mode !== "playing") return;
+    const p = state.player;
+    const speed = Math.hypot(p.vx, p.vy);
+    const pulse = 1 + Math.sin(state.time * 5) * 0.08;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Outer ambient glow
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, p.radius * 2.4 * pulse);
+    glow.addColorStop(0, "rgba(231, 191, 120, 0.38)");
+    glow.addColorStop(1, "rgba(231, 191, 120, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius * 2.4 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotate directional cursor chassis
+    ctx.rotate(p.angle);
+
+    // Subtle wake/thruster glow when moving
+    if (speed > 20) {
+      const wakeLen = Math.min(22, speed * 0.06);
+      ctx.fillStyle = "rgba(94, 227, 218, 0.55)";
+      ctx.beginPath();
+      ctx.moveTo(-p.radius * 0.7, -5);
+      ctx.lineTo(-p.radius * 0.7 - wakeLen, 0);
+      ctx.lineTo(-p.radius * 0.7, 5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Bimetallic outer ring
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#12262e";
+    ctx.fill();
+    ctx.strokeStyle = "#e7bf78";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Directional brass nose
+    ctx.beginPath();
+    ctx.moveTo(p.radius + 7, 0);
+    ctx.lineTo(p.radius - 4, -7);
+    ctx.lineTo(p.radius - 4, 7);
+    ctx.closePath();
+    ctx.fillStyle = "#f2d291";
+    ctx.fill();
+
+    // Inner glowing core
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = "#5ee3da";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawCanals();
@@ -568,6 +712,7 @@
     drawFlowParticles();
     drawOutputChutes();
     drawCircuitNodes();
+    drawPlayer();
     drawMistAndVignette();
   }
 
@@ -590,12 +735,28 @@
     menuBtn.addEventListener("click", returnToTitle);
 
     window.addEventListener("keydown", (event) => {
-      if (state.mode === "title" && (event.key === "Enter" || event.key === " ")) {
+      if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)
+      ) {
         event.preventDefault();
+      }
+
+      if (state.mode === "title" && (event.key === "Enter" || event.key === " ")) {
         startGame();
       } else if (state.mode === "playing" && event.key === "Escape") {
+        state.keys.clear();
         returnToTitle();
       }
+
+      state.keys.add(event.code);
+    });
+
+    window.addEventListener("keyup", (event) => {
+      state.keys.delete(event.code);
+    });
+
+    window.addEventListener("blur", () => {
+      state.keys.clear();
     });
 
     requestAnimationFrame(loop);
