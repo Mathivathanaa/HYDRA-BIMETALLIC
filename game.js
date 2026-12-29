@@ -34,7 +34,9 @@
   const resultSummary = document.getElementById("result-summary");
   const resultScore = document.getElementById("result-score");
   const replayBtn = document.getElementById("replay-btn");
+  const nextLevelBtn = document.getElementById("next-level-btn");
   const resultMenuBtn = document.getElementById("result-menu-btn");
+  const levelBadge = document.querySelector(".level-badge");
 
   // Central game state
   const state = {
@@ -396,6 +398,39 @@
   }
 
   function updateLevel1Tutorial() {
+    if (state.level === 2) {
+      const alignedCount = thermalStrips.filter(
+        (s) => s.bendTarget === s.requiredBend
+      ).length;
+      const activeLatches = nodes.filter(
+        (n) => typeof n.threshold === "number" && n.active
+      ).length;
+      const step1Done = alignedCount >= 5;
+      const step2Done = state.temperature >= 130;
+      const step3Done = activeLatches >= 9;
+      const step4Done = Math.abs(state.water.chute1 - 50) <= 8;
+
+      stepStrip.innerHTML = `<b>1. Align Strips:</b> ${alignedCount}/5 bent to target`;
+      stepHeat.innerHTML = `<b>2. Heat Threshold:</b> Reach <b>130°C</b> (now ${state.temperature}°C)`;
+      stepLatch.innerHTML = `<b>3. Activate Latches:</b> ${activeLatches}/9 active`;
+      stepFlow.innerHTML = `<b>4. Balance Chutes:</b> Keep <b>C1/C2</b> within <b>42–58%</b>`;
+
+      stepStrip.classList.toggle("done", step1Done);
+      stepHeat.classList.toggle("done", step2Done);
+      stepLatch.classList.toggle("done", step3Done);
+      stepFlow.classList.toggle("done", step4Done);
+
+      if (step1Done && step2Done && step3Done && step4Done) {
+        tutorialStatus.textContent = "LEVEL 2 COMPLETE ✓";
+        tutorialStatus.classList.add("complete");
+        if (state.mode === "playing") finishLevel(true);
+      } else {
+        tutorialStatus.textContent = "IN PROGRESS";
+        tutorialStatus.classList.remove("complete");
+      }
+      return;
+    }
+
     const s1 = thermalStrips[0];
     const t1 = nodeMap.n4;
     const step1Done = Boolean(s1 && s1.bendTarget === 1);
@@ -477,9 +512,10 @@
     setTemperature(state.temperature);
   }
 
-  function resetLevel() {
-    state.score = 0;
-    state.timeRemaining = 120;
+  function resetLevel(targetLevel = state.level) {
+    state.level = targetLevel;
+    state.score = targetLevel === 1 ? 0 : state.score;
+    state.timeRemaining = targetLevel === 2 ? 90 : 120;
     state.temperature = 40;
     state.water.supply = 1.0;
     state.water.direction = 1;
@@ -493,9 +529,14 @@
     }
     dirBtn.textContent = "FLOW: FWD ▸";
     dirBtn.classList.remove("reverse");
-    hudScore.textContent = "0";
+    hudScore.textContent = String(state.score);
+    hudLevel.textContent = String(state.level);
     hudTime.textContent = formatTime(state.timeRemaining);
     hudTime.style.color = "#e7bf78";
+    levelBadge.textContent =
+      state.level === 2
+        ? "LEVEL 2 — ADVANCED MULTI-NODE AQUEDUCT"
+        : "LEVEL 1 — STARTER STAGE";
     state.mode = "title";
     startGame();
   }
@@ -506,20 +547,22 @@
     state.keys.clear();
 
     if (won) {
-      const distBonus = 250;
+      const distBonus = state.level === 2 ? 500 : 250;
       const timeBonus = Math.ceil(state.timeRemaining) * 5;
       state.score += distBonus + timeBonus;
       hudScore.textContent = String(state.score);
-      resultEyebrow.textContent = "LEVEL 1 COMPLETE";
+      resultEyebrow.textContent = `LEVEL ${state.level} COMPLETE`;
       resultTitle.innerHTML = "OBJECTIVE <span>ACHIEVED</span>";
-      resultSummary.textContent = `Latch T1 activated and chutes balanced (${state.water.chute1}% / ${state.water.chute2}%). +${distBonus} distribution bonus, +${timeBonus} time bonus.`;
+      resultSummary.textContent = `Aqueduct latches activated and chutes balanced (${state.water.chute1}% / ${state.water.chute2}%). +${distBonus} distribution bonus, +${timeBonus} time bonus.`;
       hudState.textContent = "COMPLETE";
+      nextLevelBtn.style.display = state.level === 1 ? "inline-block" : "none";
     } else {
-      resultEyebrow.textContent = "LEVEL 1 FAILED";
+      resultEyebrow.textContent = `LEVEL ${state.level} FAILED`;
       resultTitle.innerHTML = "TIME <span>EXPIRED</span>";
       resultSummary.textContent =
-        "The aqueduct timer ran out before latch T1 and the output chutes were balanced.";
+        "The aqueduct timer ran out before all required latches and output chutes were balanced.";
       hudState.textContent = "FAILED";
+      nextLevelBtn.style.display = "none";
     }
 
     resultScore.textContent = String(state.score);
@@ -1265,7 +1308,8 @@
     window.addEventListener("resize", resize);
     startBtn.addEventListener("click", startGame);
     menuBtn.addEventListener("click", returnToTitle);
-    replayBtn.addEventListener("click", resetLevel);
+    replayBtn.addEventListener("click", () => resetLevel(state.level));
+    nextLevelBtn.addEventListener("click", () => resetLevel(2));
     resultMenuBtn.addEventListener("click", returnToTitle);
     dirBtn.addEventListener("click", toggleFlowDirection);
     tempSlider.addEventListener("input", () => {
