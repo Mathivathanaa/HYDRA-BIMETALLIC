@@ -20,6 +20,7 @@
   const hudThroughput = document.getElementById("hud-throughput");
   const hudChute1 = document.getElementById("hud-chute1");
   const hudChute2 = document.getElementById("hud-chute2");
+  const hudRisk = document.getElementById("hud-risk");
   const dirBtn = document.getElementById("dir-btn");
   const tempSlider = document.getElementById("temp-slider");
   const tutorialBar = document.getElementById("tutorial-bar");
@@ -62,6 +63,7 @@
       throughput: 0,
       chute1: 50, // % share going to Chute I
       chute2: 50, // % share going to Chute II
+      overflowRisk: 0, // 0 to 100%
     },
     player: {
       x: 0,
@@ -548,6 +550,9 @@
     state.temperature = 40;
     state.water.supply = 1.0;
     state.water.direction = 1;
+    state.water.overflowRisk = 0;
+    hudRisk.textContent = "0%";
+    hudRisk.style.color = "#5ee3da";
     state.latchPulses = [];
     for (const strip of thermalStrips) {
       strip.bendTarget = 0;
@@ -570,7 +575,7 @@
     startGame();
   }
 
-  function finishLevel(won) {
+  function finishLevel(won, reason = "time") {
     if (state.mode !== "playing") return;
     state.mode = won ? "win" : "lose";
     state.keys.clear();
@@ -585,6 +590,13 @@
       resultSummary.textContent = `Aqueduct latches activated and chutes balanced (${state.water.chute1}% / ${state.water.chute2}%). +${distBonus} distribution bonus, +${timeBonus} time bonus.`;
       hudState.textContent = "COMPLETE";
       nextLevelBtn.style.display = state.level === 1 ? "inline-block" : "none";
+    } else if (reason === "overflow") {
+      resultEyebrow.textContent = `LEVEL ${state.level} FAILED`;
+      resultTitle.innerHTML = "CHUTE <span>OVERFLOW</span>";
+      resultSummary.textContent =
+        "Unbalanced distribution and blocked floodgates caused aqueduct overflow. Rebalance C1/C2 and lower supply to keep risk under 100%.";
+      hudState.textContent = "OVERFLOW";
+      nextLevelBtn.style.display = "none";
     } else {
       resultEyebrow.textContent = `LEVEL ${state.level} FAILED`;
       resultTitle.innerHTML = "TIME <span>EXPIRED</span>";
@@ -660,8 +672,28 @@
         hudTime.textContent = formatTime(state.timeRemaining);
         hudTime.style.color = state.timeRemaining <= 20 ? "#ff7b54" : "#e7bf78";
         if (state.timeRemaining === 0) {
-          finishLevel(false);
+          finishLevel(false, "time");
         }
+      }
+
+      // Track overflow risk from unbalanced chutes, blocked gates & high supply
+      const maxShare = Math.max(state.water.chute1, state.water.chute2);
+      const closedGates = floodgates.filter((g) => g.closed).length;
+      let riskRate = -9; // safe drain when balanced
+      if (maxShare > 72) riskRate = 10 + (maxShare - 72) * 0.6;
+      else if (closedGates >= 2 && state.water.supply > 1.1) riskRate = 8;
+
+      state.water.overflowRisk = Math.max(
+        0,
+        Math.min(100, state.water.overflowRisk + riskRate * dt)
+      );
+      const riskInt = Math.round(state.water.overflowRisk);
+      hudRisk.textContent = `${riskInt}%`;
+      hudRisk.style.color =
+        riskInt >= 65 ? "#ff6b4a" : riskInt >= 35 ? "#e7bf78" : "#5ee3da";
+
+      if (state.water.overflowRisk >= 100) {
+        finishLevel(false, "overflow");
       }
     }
   }
