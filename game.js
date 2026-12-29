@@ -23,6 +23,7 @@
   const hudRisk = document.getElementById("hud-risk");
   const dirBtn = document.getElementById("dir-btn");
   const soundBtn = document.getElementById("sound-btn");
+  const restartBtn = document.getElementById("restart-btn");
   const tempSlider = document.getElementById("temp-slider");
   const tutorialBar = document.getElementById("tutorial-bar");
   const tutorialStatus = document.getElementById("tutorial-status");
@@ -652,6 +653,13 @@
     state.water.supply = 1.0;
     state.water.direction = 1;
     state.water.overflowRisk = 0;
+    state.player.x = state.width * 0.14;
+    state.player.y = state.height * 0.5;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.angle = 0;
+    state.player.bumpFlash = 0;
+    state.keys.clear();
     hudRisk.textContent = "0%";
     hudRisk.style.color = "#5ee3da";
     state.latchPulses = [];
@@ -1606,6 +1614,7 @@
     resultMenuBtn.addEventListener("click", returnToTitle);
     dirBtn.addEventListener("click", toggleFlowDirection);
     soundBtn.addEventListener("click", toggleSound);
+    restartBtn.addEventListener("click", () => resetLevel(state.level));
     tempSlider.addEventListener("input", () => {
       setTemperature(Number(tempSlider.value));
     });
@@ -1647,6 +1656,8 @@
           toggleFlowDirection();
         } else if (event.code === "KeyM") {
           toggleSound();
+        } else if (event.code === "KeyR") {
+          resetLevel(state.level);
         } else if (event.code === "KeyZ") {
           state.water.supply = Math.max(0.2, +(state.water.supply - 0.1).toFixed(1));
           updateThroughput();
