@@ -8,6 +8,9 @@
   const startBtn = document.getElementById("start-btn");
   const menuBtn = document.getElementById("menu-btn");
   const hud = document.getElementById("hud");
+  const hudLevel = document.getElementById("hud-level");
+  const hudScore = document.getElementById("hud-score");
+  const hudTime = document.getElementById("hud-time");
   const hudState = document.getElementById("hud-state");
   const hudFlow = document.getElementById("hud-flow");
   const hudStrip = document.getElementById("hud-strip");
@@ -40,6 +43,9 @@
     keys: new Set(),
     selectedStrip: 0,
     temperature: 40,
+    level: 1,
+    score: 0,
+    timeRemaining: 120,
     water: {
       supply: 1.0, // 0.0 to 1.5
       direction: 1, // 1 = forward (intake -> chutes), -1 = reverse
@@ -415,6 +421,8 @@
 
         // Visual activation shockwave when latch turns ON
         if (!prev && node.active) {
+          state.score += 100;
+          hudScore.textContent = String(state.score);
           state.latchPulses.push({
             x: node.x,
             y: node.y,
@@ -428,10 +436,21 @@
     updateThroughput();
   }
 
+  function formatTime(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
   function startGame() {
     if (state.mode === "playing") return;
     state.mode = "playing";
     state.flow = 100;
+    state.timeRemaining = 120;
+    hudLevel.textContent = String(state.level);
+    hudScore.textContent = String(state.score);
+    hudTime.textContent = formatTime(state.timeRemaining);
     titleScreen.classList.add("hidden");
     hud.classList.remove("hidden");
     tutorialBar.classList.remove("hidden");
@@ -480,6 +499,12 @@
 
     if (state.mode === "playing") {
       updatePlayer(dt);
+
+      if (state.timeRemaining > 0) {
+        state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+        hudTime.textContent = formatTime(state.timeRemaining);
+        hudTime.style.color = state.timeRemaining <= 20 ? "#ff7b54" : "#e7bf78";
+      }
     }
   }
 
