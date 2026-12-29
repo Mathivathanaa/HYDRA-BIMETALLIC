@@ -19,6 +19,11 @@
   const hudChute2 = document.getElementById("hud-chute2");
   const dirBtn = document.getElementById("dir-btn");
   const tempSlider = document.getElementById("temp-slider");
+  const tutorialBar = document.getElementById("tutorial-bar");
+  const tutorialStatus = document.getElementById("tutorial-status");
+  const stepStrip = document.getElementById("step-strip");
+  const stepHeat = document.getElementById("step-heat");
+  const stepBalance = document.getElementById("step-balance");
 
   // Central game state
   const state = {
@@ -371,6 +376,28 @@
       Math.abs(state.water.chute1 - 50) <= 10 ? "#5ee3da" : "#e7bf78";
     hudChute2.style.color =
       Math.abs(state.water.chute2 - 50) <= 10 ? "#5ee3da" : "#e7bf78";
+
+    updateLevel1Tutorial();
+  }
+
+  function updateLevel1Tutorial() {
+    const s1 = thermalStrips[0];
+    const t1 = nodeMap.n4;
+    const step1Done = s1 && s1.bendTarget === 1;
+    const step2Done = Boolean(t1 && t1.active);
+    const step3Done = Math.abs(state.water.chute1 - 50) <= 10;
+
+    stepStrip.classList.toggle("done", step1Done);
+    stepHeat.classList.toggle("done", step2Done);
+    stepBalance.classList.toggle("done", step3Done);
+
+    if (step1Done && step2Done && step3Done) {
+      tutorialStatus.textContent = "LEVEL 1 COMPLETE ✓";
+      tutorialStatus.classList.add("complete");
+    } else {
+      tutorialStatus.textContent = "IN PROGRESS";
+      tutorialStatus.classList.remove("complete");
+    }
   }
 
   function updateLatches() {
@@ -407,6 +434,7 @@
     state.flow = 100;
     titleScreen.classList.add("hidden");
     hud.classList.remove("hidden");
+    tutorialBar.classList.remove("hidden");
     hudState.textContent = "ACTIVE";
     hudFlow.textContent = `${state.flow}%`;
     updateStripHud();
@@ -417,6 +445,7 @@
     state.mode = "title";
     titleScreen.classList.remove("hidden");
     hud.classList.add("hidden");
+    tutorialBar.classList.add("hidden");
   }
 
   function update(dt) {

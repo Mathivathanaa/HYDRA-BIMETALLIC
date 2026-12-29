@@ -226,3 +226,71 @@ kbd {
   color: #ffb07c;
   border-color: rgba(255, 146, 72, 0.55);
 }
+
+/* Level 1 Guided Tutorial Bar */
+.tutorial-bar {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: min(680px, calc(100vw - 2rem));
+  padding: 0.7rem 1.15rem;
+  background: rgba(11, 22, 27, 0.86);
+  border: 1px solid rgba(212, 164, 89, 0.42);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+  transition: opacity 0.3s ease;
+}
+
+.tutorial-bar.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tutorial-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+}
+
+.level-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--brass);
+}
+
+.tutorial-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--verdigris);
+}
+
+.tutorial-status.complete {
+  color: #6df0c2;
+}
+
+.tutorial-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
+.tut-step {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  transition: color 0.2s ease;
+}
+
+.tut-step b {
+  color: var(--text-main);
+}
+
+.tut-step.done {
+  color: #6df0c2;
+  text-decoration: line-through;
+  opacity: 0.85;
+}
